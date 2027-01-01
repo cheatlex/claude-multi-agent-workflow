@@ -78,6 +78,14 @@ test('PUT /users/:id returns a JSON 4xx for a non-numeric id', async () => {
   assert.deepStrictEqual(await listUsers(), [ada, alan]);
 });
 
+for (const id of ['-1', '1.5']) {
+  test(`GET /users/:id returns a JSON 4xx for the id ${id}`, async () => {
+    const res = await request(app).get(`/users/${id}`);
+    assert.ok(res.status >= 400 && res.status < 500, `got ${res.status}`);
+    assertJsonError(res);
+  });
+}
+
 const incompleteUsers = [
   ['name is missing', { email: 'grace@example.com' }],
   ['email is missing', { name: 'Grace Hopper' }],
@@ -91,6 +99,20 @@ for (const [label, body] of incompleteUsers) {
     const res = await request(app).post('/users').send(body);
     assert.equal(res.status, 400);
     assert.deepStrictEqual(res.body, { error: 'name and email are required' });
+    assert.deepStrictEqual(await listUsers(), [ada, alan]);
+  });
+}
+
+const falsyNonStrings = [
+  ['name is 0', { name: 0, email: 'x@example.com' }],
+  ['name is false', { name: false, email: 'x@example.com' }],
+];
+
+for (const [label, body] of falsyNonStrings) {
+  test(`POST /users returns 400 when ${label}`, async () => {
+    const res = await request(app).post('/users').send(body);
+    assert.equal(res.status, 400);
+    assertJsonError(res);
     assert.deepStrictEqual(await listUsers(), [ada, alan]);
   });
 }
@@ -162,19 +184,20 @@ test('PUT /users/:id ignores a client-supplied id and unknown fields', async () 
   assert.deepStrictEqual(await listUsers(), [expected, alan]);
 });
 
-// Known bugs. Each test describes the correct behaviour and is marked todo
-// until the source is fixed.
+// Regression tests for input validation, ids and JSON error responses.
 
 const badUpdates = [
   ['an empty name', { name: '' }],
   ['a null name', { name: null }],
   ['an object as email', { email: { a: 1 } }],
+  ['an empty email', { email: '' }],
+  ['a number as name', { name: 123 }],
+  ['a blank email', { email: '   ' }],
 ];
 
 for (const [label, body] of badUpdates) {
   test(
     `PUT /users/:id returns 400 for ${label} and changes nothing`,
-    { todo: 'Bug A: PUT does not validate field values' },
     async () => {
       const res = await request(app).put('/users/1').send(body);
       assert.equal(res.status, 400);
@@ -187,12 +210,12 @@ for (const [label, body] of badUpdates) {
 const badNewUsers = [
   ['name and email are not strings', { name: 123, email: true }],
   ['name is blank', { name: '   ', email: 'x@example.com' }],
+  ['email is blank', { name: 'X', email: '   ' }],
 ];
 
 for (const [label, body] of badNewUsers) {
   test(
     `POST /users returns 400 when ${label}`,
-    { todo: 'Bug B: POST does not check field types or blank strings' },
     async () => {
       const res = await request(app).post('/users').send(body);
       assert.equal(res.status, 400);
@@ -204,7 +227,6 @@ for (const [label, body] of badNewUsers) {
 
 test(
   'POST /users returns a JSON 400 for malformed JSON',
-  { todo: 'Bug C: no error handler, so the response is HTML with a stack trace' },
   async () => {
     const res = await request(app)
       .post('/users')
@@ -217,7 +239,6 @@ test(
 
 test(
   'GET /nope returns a JSON 404 for an unmatched route',
-  { todo: 'Bug D: unmatched routes get the default HTML 404' },
   async () => {
     const res = await request(app).get('/nope');
     assert.equal(res.status, 404);
@@ -227,10 +248,54 @@ test(
 
 test(
   'GET /users/:id returns a 4xx for a hexadecimal id',
-  { todo: 'Bug E: Number() turns 0x1 into 1' },
   async () => {
     const res = await request(app).get('/users/0x1');
     assert.ok(res.status >= 400 && res.status < 500, `got ${res.status}`);
     assertJsonError(res);
+  },
+);
+
+test(
+  'PUT /users/:id returns a JSON 400 for malformed JSON and changes nothing',
+  async () => {
+    const res = await request(app)
+      .put('/users/1')
+      .set('Content-Type', 'application/json')
+      .send('{"name":');
+    assert.equal(res.status, 400);
+    assertJsonError(res);
+    assert.deepStrictEqual(await listUsers(), [ada, alan]);
+  },
+);
+
+test(
+  'POST /users returns a JSON 413 for a body over 100 kB and stores nothing',
+  async () => {
+    const res = await request(app)
+      .post('/users')
+      .send({ name: 'x'.repeat(101 * 1024), email: 'x@example.com' });
+    assert.equal(res.status, 413);
+    assertJsonError(res);
+    assert.deepStrictEqual(await listUsers(), [ada, alan]);
+  },
+);
+
+test(
+  'PUT /users/:id returns a JSON 4xx for a hexadecimal id and changes nothing',
+  async () => {
+    const res = await request(app).put('/users/0x1').send({ name: 'X' });
+    assert.ok(res.status >= 400 && res.status < 500, `got ${res.status}`);
+    assertJsonError(res);
+    assert.deepStrictEqual(await listUsers(), [ada, alan]);
+  },
+);
+
+test(
+  'DELETE /users/:id returns a JSON 404 and changes nothing',
+  async () => {
+    const res = await request(app).delete('/users/1');
+    assert.equal(res.status, 404);
+    assertJsonError(res);
+    assert.deepStrictEqual(await listUsers(), [ada, alan]);
   },
 );
