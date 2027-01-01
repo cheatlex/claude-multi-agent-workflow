@@ -21,6 +21,17 @@ A Claude Code plugin that reviews code, finds what the tests miss, and writes th
 
 The workflow does not fix source code or commit anything.
 
+## Install
+
+In Claude Code:
+
+```
+/plugin marketplace add cheatlex/claude-multi-agent-workflow
+/plugin install code-quality@cheatlex-plugins
+```
+
+Then start a new session and run `/code-quality:check` in your project.
+
 ## Try it locally
 
 Requires Node.js. From the repo root:
